@@ -491,7 +491,7 @@ async def test_zweimal_haengend_ist_eine_zeitueberschreitung(werkzeug):
 
 
 @pytest.mark.parametrize("werkzeug", sorted(KATALOG_WERKZEUGE))
-@pytest.mark.parametrize("status", [400, 503])
+@pytest.mark.parametrize("status", [400, 502, 503, 504])
 async def test_eine_antwort_der_quelle_wird_nicht_wiederholt(werkzeug, status):
     """Ein 4xx faellt beim zweiten Mal gleich aus; ein 5xx hielt am 14.10. minutenlang.
 

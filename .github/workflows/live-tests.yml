@@ -49,26 +49,7 @@ jobs:
         continue-on-error: true
         env:
           PYTHONPATH: src
-        run: |
-          set +e
-          run_tests() {
-            pytest tests/ -m live -v --tb=short \
-              --junitxml=live-report.xml 2>&1 | tee live-output.txt
-            return "${PIPESTATUS[0]}"
-          }
-          run_tests
-          STATUS=$?
-          # Eine einzelne Wiederholung trennt echten Drift von einem
-          # Netzwerk-Aussetzer. Bleibt es rot, ist es die Quelle. Der zweite
-          # Lauf ueberschreibt den Bericht — eingeordnet wird der Lauf, der
-          # zaehlt.
-          if [ "$STATUS" -ne 0 ]; then
-            echo "::warning::Erster Lauf fehlgeschlagen (exit $STATUS) — Wiederholung in 60s."
-            sleep 60
-            run_tests
-            STATUS=$?
-          fi
-          echo "pytest_exit=$STATUS" >> "$GITHUB_OUTPUT"
+        run: bash scripts/run_live_tests.sh
 
       # `if: failure()` kennt rot und nicht rot. Ein Live-Lauf hat drei
       # Antworten, und die dritte zaehlt: Ein gescheitertes `uv pip install`,
@@ -80,12 +61,13 @@ jobs:
       - name: Ergebnis einordnen
         id: verdict
         run: |
-          args=(live-report.xml)
+          args=("live-results/attempt-$ATTEMPT/live-report.xml")
           if [ -n "$PYTEST_EXIT" ]; then
             args+=(--pytest-exit "$PYTEST_EXIT")
           fi
           python scripts/classify_live_run.py "${args[@]}"
         env:
+          ATTEMPT: ${{ steps.live.outputs.attempt }}
           PYTEST_EXIT: ${{ steps.live.outputs.pytest_exit }}
 
       # `outage` oeffnet ebenfalls ein Issue, aber mit anderem Text: Am
@@ -101,6 +83,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ATTEMPT: ${{ steps.live.outputs.attempt }}
           LIVE_STATE: ${{ steps.verdict.outputs.state }}
           LIVE_REASON: ${{ steps.verdict.outputs.reason }}
         run: |
@@ -111,7 +94,7 @@ jobs:
 
           {
             if [ "$LIVE_STATE" = "outage" ]; then
-              echo "Die Quelle hat im geplanten Live-Test abgesagt, zweimal in Folge:"
+              echo "Im letzten Durchgang des Live-Tests war die Quelle gestört."
               echo "Jeder Fehlschlag ist ein HTTP 5xx oder eine Zeitüberschreitung,"
               echo "keiner eine Zusicherung. Das ist eine Störung, kein Befund über"
               echo "den Vertrag — ob die Felder noch stimmen, sagt dieser Lauf nicht."
@@ -120,8 +103,8 @@ jobs:
               echo
               echo "Lauf: $RUN_URL"
               echo
-              echo "Fallen an mehreren Tagen dieselben Tests, ist es keine Störung"
-              echo "mehr: dann den Endpunkt von Hand abfragen (curl mit \`-A\` —"
+              echo "Fallen an mehreren Tagen dieselben Tests, bitte den Endpunkt"
+              echo "von Hand abfragen (curl mit \`-A\` —"
               echo "opendata.swiss sperrt den Standard-User-Agent von curl mit 403)."
             else
               echo "Der geplante Live-Test ist zweimal in Folge fehlgeschlagen, und"
@@ -136,10 +119,18 @@ jobs:
               echo "genauso eine umbenannte Kopfzeile sein."
             fi
             echo
+            for n in 1 2; do
+              summary="live-results/attempt-$n/sources.md"
+              [ -s "$summary" ] || continue
+              echo "### Durchgang $n"
+              echo
+              cat "$summary"
+              echo
+            done
             echo '<details><summary>Letzte 40 Zeilen der Testausgabe</summary>'
             echo
             echo '```'
-            tail -40 live-output.txt || echo "keine Ausgabe erfasst"
+            tail -40 "live-results/attempt-$ATTEMPT/live-output.txt" || echo "keine Ausgabe erfasst"
             echo '```'
             echo
             echo '</details>'
@@ -157,13 +148,20 @@ jobs:
               --body-file issue-body.md
           fi
 
-      - name: Testausgabe als Artefakt sichern
-        if: always()
+      - name: Durchgang 1 mit JUnit und Quellenmessung sichern
+        if: always() && hashFiles('live-results/attempt-1/**') != ''
         uses: actions/upload-artifact@v7
         with:
-          name: live-test-output
-          path: live-output.txt
-          if-no-files-found: ignore
+          name: live-test-output-${{ github.run_attempt }}-attempt-1
+          path: live-results/attempt-1/
+          retention-days: 30
+
+      - name: Durchgang 2 mit JUnit und Quellenmessung sichern
+        if: always() && hashFiles('live-results/attempt-2/**') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: live-test-output-${{ github.run_attempt }}-attempt-2
+          path: live-results/attempt-2/
           retention-days: 30
 
       # Erst hier wird der Job rot. `clear` ist gruen; `finding`, `outage` und
