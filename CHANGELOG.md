@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Geändert
+
+- **Live-Tests (#115)** behalten für jeden Durchgang ein eigenes Artefakt mit
+  Konsolenausgabe, JUnit-XML, Exit-Code und Quellenmessung. Die Übersicht zeigt
+  je Host Statuscodes, Fehler, Antwortzeiten und Wiederholungen. Für die
+  Einordnung zählt weiterhin der letzte Durchgang. Die Messung ändert keine
+  Anfrage des MCP-Servers.
+
 ## [3.0.3] - 2026-11-23
 
 ### Behoben

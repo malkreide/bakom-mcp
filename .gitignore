@@ -37,3 +37,6 @@ Thumbs.db
 !.env.example
 *.secrets
 credentials.json
+
+# Lokale Live-Testberichte
+/live-results/
